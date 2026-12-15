@@ -1,0 +1,84 @@
+#include <stdint.h>
+#include <nuvex/console.h>
+#define BG 0x00101828U
+#define PANEL 0x00192338U
+#define TEXT 0x00E8EEF7U
+#define ACCENT 0x004C91D8U
+#define LINE 20U
+#define SCALE 2U
+static volatile uint32_t *fb;
+static uint64_t sw,sh,pitch,cx,cy;
+static uint32_t format,active;
+static const uint8_t font[36][7]={
+{14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},
+{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},
+{14,4,4,4,4,4,14},{7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},
+{17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},
+{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},
+{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
+{17,17,10,4,4,4,4},{31,1,2,4,8,16,31},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},
+{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
+static uint32_t enc(uint32_t c){return format==0?((c&255U)<<16)|(c&0xFF00U)|((c>>16)&255U):c;}
+static void fill(uint64_t x,uint64_t y,uint64_t w,uint64_t h,uint32_t c){
+ if(!fb||x>=sw||y>=sh)return;
+ if(w>sw-x)w=sw-x;
+ if(h>sh-y)h=sh-y;
+ uint32_t v=enc(c);
+ for(uint64_t r=0;r<h;r++){volatile uint32_t *p=fb+(y+r)*pitch+x;for(uint64_t q=0;q<w;q++)p[q]=v;}
+}
+static void glyph(char ch,uint8_t rows[7]){
+ for(uint32_t i=0;i<7;i++)rows[i]=0;
+ if(ch>='a'&&ch<='z')ch=(char)(ch-'a'+'A');
+ if(ch>='A'&&ch<='Z'){for(uint32_t i=0;i<7;i++)rows[i]=font[ch-'A'][i];}
+ else if(ch>='0'&&ch<='9'){for(uint32_t i=0;i<7;i++)rows[i]=font[26+ch-'0'][i];}
+ else switch(ch){
+ case '!':rows[0]=4;rows[1]=4;rows[2]=4;rows[3]=4;rows[4]=4;rows[6]=4;break;
+ case '?':rows[0]=14;rows[1]=17;rows[2]=1;rows[3]=2;rows[4]=4;rows[6]=4;break;
+ case '.':rows[6]=4;break;case ',':rows[5]=4;rows[6]=8;break;case ':':rows[2]=4;rows[5]=4;break;
+ case '-':rows[3]=31;break;case '_':rows[6]=31;break;case '=':rows[2]=31;rows[4]=31;break;
+ case '+':rows[1]=4;rows[2]=4;rows[3]=31;rows[4]=4;rows[5]=4;break;
+ case '/':rows[0]=1;rows[1]=2;rows[2]=2;rows[3]=4;rows[4]=8;rows[5]=8;rows[6]=16;break;
+ case '(':rows[0]=2;rows[1]=4;rows[2]=8;rows[3]=8;rows[4]=8;rows[5]=4;rows[6]=2;break;
+ case ')':rows[0]=8;rows[1]=4;rows[2]=2;rows[3]=2;rows[4]=2;rows[5]=4;rows[6]=8;break;
+ case '[':rows[0]=14;rows[1]=8;rows[2]=8;rows[3]=8;rows[4]=8;rows[5]=8;rows[6]=14;break;
+ case ']':rows[0]=14;rows[1]=2;rows[2]=2;rows[3]=2;rows[4]=2;rows[5]=2;rows[6]=14;break;
+ case '>':rows[0]=16;rows[1]=8;rows[2]=4;rows[3]=2;rows[4]=4;rows[5]=8;rows[6]=16;break;
+ case '<':rows[0]=1;rows[1]=2;rows[2]=4;rows[3]=8;rows[4]=4;rows[5]=2;rows[6]=1;break;
+ case '*':rows[1]=21;rows[2]=14;rows[3]=31;rows[4]=14;rows[5]=21;break;
+
+ default:break;
+ }
+}
+static void draw(char ch,uint64_t x,uint64_t y){
+ uint8_t rows[7];glyph(ch,rows);
+ for(uint32_t r=0;r<7;r++)for(uint32_t c=0;c<5;c++)if(rows[r]&(1U<<(4U-c)))fill(x+c*SCALE,y+r*SCALE,SCALE,SCALE,TEXT);
+}
+static void scroll(void){
+ const uint64_t top=48,move=LINE;
+ if(sh<=top+move)return;
+ for(uint64_t y=top;y+move<sh;y++){volatile uint32_t *d=fb+y*pitch,*s=fb+(y+move)*pitch;for(uint64_t x=0;x<sw;x++)d[x]=s[x];}
+ fill(0,sh-move,sw,move,BG);cy=sh-move-2;
+}
+static void newline(void){cx=18;cy+=LINE;if(cy+16>=sh)scroll();}
+int nuvex_console_initialize(const nuvex_boot_info_t *i){
+ if(!i||!i->framebuffer_address||i->framebuffer_width<640||i->framebuffer_height<300||
+ i->framebuffer_pitch<i->framebuffer_width*4||(i->framebuffer_pitch&3)||i->framebuffer_pixel_format>1||
+ i->framebuffer_height>UINT64_MAX/i->framebuffer_pitch||i->framebuffer_pitch*i->framebuffer_height>i->framebuffer_size)return 0;
+ fb=(volatile uint32_t *)(uintptr_t)i->framebuffer_address;sw=i->framebuffer_width;sh=i->framebuffer_height;
+ pitch=i->framebuffer_pitch/4;format=i->framebuffer_pixel_format;active=1;
+ fill(0,0,sw,sh,BG);fill(0,0,sw,36,PANEL);fill(0,35,sw,1,ACCENT);
+ draw('N',18,13);draw('U',32,13);draw('V',46,13);draw('E',60,13);draw('X',74,13);
+ cx=18;cy=52;return 1;
+}
+int nuvex_console_is_active(void){return active!=0;}
+void nuvex_console_clear(void){if(!active)return;fill(0,36,sw,sh-36,BG);cx=18;cy=52;}
+void nuvex_console_write_char(char ch){
+ if(!active)return;
+ if(ch=='\r')return;
+ if(ch=='\n'){newline();return;}
+ if(ch=='\b'||ch==127){if(cx>18){cx-=12;fill(cx,cy-2,12,18,BG);}return;}
+ if((unsigned char)ch<32)return;
+ if(cx+12>=sw)newline();
+ draw(ch,cx,cy);cx+=12;
+}

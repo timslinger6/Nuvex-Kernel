@@ -1,0 +1,32 @@
+﻿# Build output
+/build/
+/build-*/
+/build-elf/
+/build-uefi/
+/cmake-build-*/
+/test-os/build/
+
+# IDE and local machine state
+/.idea/
+/.vs/
+*.user
+*.suo
+*.sln.docstates
+
+# Compiler and linker output
+*.o
+*.obj
+*.a
+*.lib
+*.elf
+*.EFI
+*.iso
+*.fd
+*.map
+*.pdb
+*.ilk
+
+# Temporary and backup material
+/backups/
+/tmp/
+/*.log
