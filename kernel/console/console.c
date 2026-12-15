@@ -7,8 +7,10 @@
 #define LINE 20U
 #define SCALE 2U
 static volatile uint32_t *fb;
-static uint64_t sw,sh,pitch,cx,cy;
+static uint64_t sw,sh,pitch;
 static uint32_t format,active;
+static char history[8192];
+static uint32_t history_head,history_count,view_offset;
 static const uint8_t font[36][7]={
 {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},
 {31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},
@@ -54,31 +56,120 @@ static void draw(char ch,uint64_t x,uint64_t y){
  uint8_t rows[7];glyph(ch,rows);
  for(uint32_t r=0;r<7;r++)for(uint32_t c=0;c<5;c++)if(rows[r]&(1U<<(4U-c)))fill(x+c*SCALE,y+r*SCALE,SCALE,SCALE,TEXT);
 }
-static void scroll(void){
- const uint64_t top=48,move=LINE;
- if(sh<=top+move)return;
- for(uint64_t y=top;y+move<sh;y++){volatile uint32_t *d=fb+y*pitch,*s=fb+(y+move)*pitch;for(uint64_t x=0;x<sw;x++)d[x]=s[x];}
- fill(0,sh-move,sw,move,BG);cy=sh-move-2;
+static uint32_t console_columns(void)
+{
+    uint64_t columns = sw > 36U ? (sw - 36U) / 12U : 1U;
+    return columns > 0xFFFFFFFFU ? 0xFFFFFFFFU : (uint32_t)columns;
 }
-static void newline(void){cx=18;cy+=LINE;if(cy+16>=sh)scroll();}
-int nuvex_console_initialize(const nuvex_boot_info_t *i){
- if(!i||!i->framebuffer_address||i->framebuffer_width<640||i->framebuffer_height<300||
- i->framebuffer_pitch<i->framebuffer_width*4||(i->framebuffer_pitch&3)||i->framebuffer_pixel_format>1||
- i->framebuffer_height>UINT64_MAX/i->framebuffer_pitch||i->framebuffer_pitch*i->framebuffer_height>i->framebuffer_size)return 0;
- fb=(volatile uint32_t *)(uintptr_t)i->framebuffer_address;sw=i->framebuffer_width;sh=i->framebuffer_height;
- pitch=i->framebuffer_pitch/4;format=i->framebuffer_pixel_format;active=1;
- fill(0,0,sw,sh,BG);fill(0,0,sw,36,PANEL);fill(0,35,sw,1,ACCENT);
- draw('N',18,13);draw('U',32,13);draw('V',46,13);draw('E',60,13);draw('X',74,13);
- cx=18;cy=52;return 1;
+
+static uint32_t console_visible_rows(void)
+{
+    uint64_t rows = sh > 52U ? (sh - 52U) / LINE : 1U;
+    return rows > 0xFFFFFFFFU ? 0xFFFFFFFFU : (uint32_t)rows;
 }
+
+static char history_at(uint32_t index)
+{
+    return history[(history_head + index) % (uint32_t)sizeof(history)];
+}
+
+static void render_history(void)
+{
+    if (!active || !fb) return;
+    uint32_t columns = console_columns();
+    uint32_t visible = console_visible_rows();
+    uint32_t total_lines = 1U, column = 0U;
+
+    for (uint32_t i = 0; i < history_count; ++i) {
+        char ch = history_at(i);
+        if (ch == '\n') { ++total_lines; column = 0U; }
+        else if (ch == '\r') { }
+        else {
+            if (column >= columns) { ++total_lines; column = 0U; }
+            ++column;
+        }
+    }
+
+    uint32_t max_offset = total_lines > visible ? total_lines - visible : 0U;
+    if (view_offset > max_offset) view_offset = max_offset;
+    uint32_t first_line = max_offset - view_offset;
+    uint32_t line = 0U;
+    column = 0U;
+    fill(0,36,sw,sh-36U,BG);
+
+    for (uint32_t i = 0; i < history_count; ++i) {
+        char ch = history_at(i);
+        if (ch == '\n') { ++line; column = 0U; continue; }
+        if (ch == '\r') continue;
+        if (column >= columns) { ++line; column = 0U; }
+        if (line >= first_line && line < first_line + visible) {
+            uint64_t x = 18U + (uint64_t)column * 12U;
+            uint64_t y = 52U + (uint64_t)(line - first_line) * LINE;
+            draw(ch,x,y);
+        }
+        ++column;
+    }
+}
+
+static void history_append(char ch)
+{
+    if (history_count == sizeof(history)) {
+        history_head = (history_head + 1U) % (uint32_t)sizeof(history);
+        --history_count;
+    }
+    history[(history_head + history_count) % (uint32_t)sizeof(history)] = ch;
+    ++history_count;
+    view_offset = 0U;
+}
+
+int nuvex_console_initialize(const nuvex_boot_info_t *i)
+{
+    if(!i||!i->framebuffer_address||i->framebuffer_width<640||i->framebuffer_height<300||
+       i->framebuffer_pitch<i->framebuffer_width*4||(i->framebuffer_pitch&3)||i->framebuffer_pixel_format>1||
+       i->framebuffer_height>UINT64_MAX/i->framebuffer_pitch||i->framebuffer_pitch*i->framebuffer_height>i->framebuffer_size)return 0;
+    fb=(volatile uint32_t *)(uintptr_t)i->framebuffer_address;sw=i->framebuffer_width;sh=i->framebuffer_height;
+    pitch=i->framebuffer_pitch/4;format=i->framebuffer_pixel_format;active=1;
+    history_head=0U;history_count=0U;view_offset=0U;
+    fill(0,0,sw,sh,BG);fill(0,0,sw,36,PANEL);fill(0,35,sw,1,ACCENT);
+    draw('N',18,13);draw('U',32,13);draw('V',46,13);draw('E',60,13);draw('X',74,13);
+    return 1;
+}
+
 int nuvex_console_is_active(void){return active!=0;}
-void nuvex_console_clear(void){if(!active)return;fill(0,36,sw,sh-36,BG);cx=18;cy=52;}
-void nuvex_console_write_char(char ch){
- if(!active)return;
- if(ch=='\r')return;
- if(ch=='\n'){newline();return;}
- if(ch=='\b'||ch==127){if(cx>18){cx-=12;fill(cx,cy-2,12,18,BG);}return;}
- if((unsigned char)ch<32)return;
- if(cx+12>=sw)newline();
- draw(ch,cx,cy);cx+=12;
+void nuvex_console_deactivate(void){active=0;}
+void nuvex_console_clear(void)
+{
+    if(!active)return;
+    history_head=0U;history_count=0U;view_offset=0U;
+    fill(0,36,sw,sh-36U,BG);
+}
+
+void nuvex_console_scroll(int32_t lines)
+{
+    if(!active)return;
+    if(lines>0) {
+        uint32_t amount=(uint32_t)lines;
+        if(UINT32_MAX-view_offset<amount)view_offset=UINT32_MAX;
+        else view_offset+=amount;
+    } else if(lines<0) {
+        uint32_t amount=(uint32_t)(-(int64_t)lines);
+        view_offset=amount>view_offset?0U:view_offset-amount;
+    }
+    render_history();
+}
+
+void nuvex_console_write_char(char ch)
+{
+    if(!active)return;
+    if(ch=='\b'||ch==127) {
+        if(history_count) {
+            char last=history_at(history_count-1U);
+            if(last!='\n') --history_count;
+        }
+        view_offset=0U;render_history();return;
+    }
+    if(ch=='\r')return;
+    if((unsigned char)ch<32U && ch!='\n')return;
+    history_append(ch);
+    render_history();
 }

@@ -5,6 +5,7 @@
 static volatile uint8_t queue[KEYBOARD_QUEUE_SIZE];
 static volatile uint16_t read_index, write_index;
 static uint8_t shift_down;
+static uint8_t extended_down;
 static const char keymap[128] = {
 [0x02]='1',[0x03]='2',[0x04]='3',[0x05]='4',[0x06]='5',[0x07]='6',[0x08]='7',[0x09]='8',[0x0A]='9',[0x0B]='0',
 [0x0C]='-',[0x0D]='=',[0x0E]=8,[0x0F]=9,
@@ -18,7 +19,7 @@ static const char shifted[128] = {
 [0x0C]='_',[0x0D]='+',[0x1A]='{',[0x1B]='}',[0x27]=':',[0x28]=34,[0x2B]='|',[0x33]='<',[0x34]='>',[0x35]='?'
 };
 static inline uint8_t inb(uint16_t port) { uint8_t value; __asm__ volatile ("inb %1, %0" : "=a"(value) : "Nd"(port)); return value; }
-void nuvex_keyboard_initialize(void) { read_index=0; write_index=0; shift_down=0; }
+void nuvex_keyboard_initialize(void) { read_index=0; write_index=0; shift_down=0; extended_down=0; }
 void nuvex_keyboard_handle_irq(void) {
  uint8_t scancode=inb(KEYBOARD_DATA_PORT);
  uint16_t next=(uint16_t)((write_index+1U)%KEYBOARD_QUEUE_SIZE);
@@ -28,16 +29,25 @@ int nuvex_keyboard_read_scancode(uint8_t *scancode) {
  if(scancode==0||read_index==write_index)return 0;
  *scancode=queue[read_index];read_index=(uint16_t)((read_index+1U)%KEYBOARD_QUEUE_SIZE);return 1;
 }
-int nuvex_keyboard_read_char(void) {
- uint8_t code;
- while(nuvex_keyboard_read_scancode(&code)){
-  if(code==0x2AU||code==0x36U){shift_down=1;continue;}
-  if(code==0xAAU||code==0xB6U){shift_down=0;continue;}
-  if(code&0x80U)continue;
-  char ch=(shift_down&&shifted[code]!=0)?shifted[code]:keymap[code];
-  if(ch==0)continue;
-  if(shift_down&&ch>='a'&&ch<='z')ch=(char)(ch-'a'+'A');
-  return (unsigned char)ch;
- }
- return -1;
+int nuvex_keyboard_read_char(void)
+{
+    uint8_t code;
+    while (nuvex_keyboard_read_scancode(&code)) {
+        if (code == 0xE0U) { extended_down = 1U; continue; }
+        if (code == 0x2AU || code == 0x36U) { shift_down = 1U; continue; }
+        if (code == 0xAAU || code == 0xB6U) { shift_down = 0U; continue; }
+        if (code & 0x80U) { extended_down = 0U; continue; }
+        if (extended_down) {
+            extended_down = 0U;
+            if (code == 0x49U) return NUVEX_KEY_PAGE_UP;
+            if (code == 0x51U) return NUVEX_KEY_PAGE_DOWN;
+            if (code == 0x1CU) return '\n';
+            continue;
+        }
+        char ch = (shift_down && shifted[code] != 0) ? shifted[code] : keymap[code];
+        if (ch == 0) continue;
+        if (shift_down && ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+        return (unsigned char)ch;
+    }
+    return -1;
 }

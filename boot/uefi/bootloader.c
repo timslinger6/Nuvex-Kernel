@@ -103,6 +103,18 @@ static uint16_t wait_key(void)
         ((EFI_STALL)g_bs->Functions[28])(10000);
     }
 }
+static _Noreturn void boot_failure(const CHAR16 *detail)
+{
+    clear_screen();
+    g_out->SetAttribute(g_out,0x4FU);
+    print(L"\r\n  NUVEX BOOT FAILURE\r\n");
+    print(L"  ==================\r\n\r\n");
+    g_out->SetAttribute(g_out,0x1FU);
+    print(detail);
+    print(L"\r\n\r\nThe kernel was not started. Check the boot files and try again.\r\n");
+    print(L"Press any key to keep this screen open.\r\n");
+    for (;;) (void)wait_key();
+}
 
 #if NUVEX_DEBUG_BUILD
 static uint32_t show_debug_menu(void)
@@ -308,7 +320,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
 #else
     uint32_t choice = NUVEX_DEBUG_NORMAL;
     clear_screen();
-    print(L"NUVEX KERNEL 0.3.0 RELEASE BOOT\r\n");
+    print(L"NUVEX KERNEL 0.4.0 RELEASE BOOT\r\n");
     print(L"Starting kernel...\r\n");
 #endif
 
@@ -317,16 +329,12 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
 
     void *kernel_file = 0;
     UINTN kernel_size = 0;
-    if (!read_kernel(image_handle, &kernel_file, &kernel_size)) {
-        print(L"ERROR: Could not read \\nuvex-kernel.elf from the boot drive.\r\n");
-        for (;;) wait_key();
-    }
+    if (!read_kernel(image_handle, &kernel_file, &kernel_size))
+        boot_failure(L"Required kernel image nuvex-kernel.elf is missing, unreadable, or empty.");
 
     uint64_t entry = 0;
-    if (!load_elf(kernel_file, kernel_size, &entry)) {
-        print(L"ERROR: Invalid ELF image or physical memory allocation failed.\r\n");
-        for (;;) wait_key();
-    }
+    if (!load_elf(kernel_file, kernel_size, &entry))
+        boot_failure(L"Kernel image is invalid, incomplete, or could not be loaded into memory.");
 
     nuvex_boot_info_t info = {0};
     info.magic = NUVEX_BOOT_INFO_MAGIC;
@@ -336,10 +344,8 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
     }
 
     print(L"Kernel loaded. Exiting UEFI boot services...\r\n");
-    if (!exit_services_and_enter(image_handle, entry, &info)) {
-        print(L"ERROR: ExitBootServices failed.\r\n");
-        for (;;) wait_key();
-    }
+    if (!exit_services_and_enter(image_handle, entry, &info))
+        boot_failure(L"UEFI could not safely transfer control to the kernel.");
 
     for (;;) { }
 }

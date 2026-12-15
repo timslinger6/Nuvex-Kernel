@@ -8,28 +8,15 @@
 
 _Noreturn void nuvex_exception_dispatch(uint64_t vector, uint64_t error_code)
 {
-    static const char digits[] = "0123456789ABCDEF";
-    char buffer[16];
-
-    nuvex_serial_write("\nCPU EXCEPTION: vector=0x");
-    for (uint32_t i = 0; i < 16U; ++i) buffer[15U - i] = digits[(vector >> (i * 4U)) & 0xFU];
-    for (uint32_t i = 0; i < 16U; ++i) nuvex_serial_write_char(buffer[i]);
-    nuvex_serial_write(" error=0x");
-    for (uint32_t i = 0; i < 16U; ++i) buffer[15U - i] = digits[(error_code >> (i * 4U)) & 0xFU];
-    for (uint32_t i = 0; i < 16U; ++i) nuvex_serial_write_char(buffer[i]);
-    nuvex_serial_write("\n");
-
-    nuvex_panic("UNHANDLED CPU EXCEPTION");
+    nuvex_panic_exception(vector,error_code);
 }
 
 void nuvex_irq_dispatch(uint64_t vector)
 {
     if (vector < 32U || vector > 47U) return;
-    uint8_t irq = (uint8_t)(vector - 32U);
-
-    if (irq == 0U) nuvex_timer_handle_irq();
-    else if (irq == 1U) nuvex_keyboard_handle_irq();
-
+    uint8_t irq=(uint8_t)(vector-32U);
+    if (irq==0U) nuvex_timer_handle_irq();
+    else if (irq==1U) nuvex_keyboard_handle_irq();
     nuvex_pic_send_eoi(irq);
 }
 

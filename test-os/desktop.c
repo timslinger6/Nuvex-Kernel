@@ -1,5 +1,8 @@
 #include <stdint.h>
 #include <nuvex/boot_info.h>
+#include <nuvex/keyboard.h>
+#include <nuvex/console.h>
+#include <nuvex/shell.h>
 #include "desktop.h"
 
 static volatile uint32_t *g_framebuffer;
@@ -183,7 +186,7 @@ int nuvex_testos_draw_desktop(const nuvex_boot_info_t *boot_info)
     draw_text("NUVEX TEST OS", panel_x + 34U, panel_y + 78U, 0x00FFFFFFU, 3U);
     draw_text("A SIMPLE DESKTOP BUILT ON NUVEX KERNEL", panel_x + 36U, panel_y + 126U, 0x008EA7C7U, 1U);
     fill_rect(panel_x + 34U, panel_y + 160U, panel_width - 68U, 1U, 0x00394A63U);
-    draw_text("KERNEL VERSION 0.2.0", panel_x + 36U, panel_y + 184U, 0x00D5E2F2U, 1U);
+    draw_text("KERNEL VERSION 0.4.0", panel_x + 36U, panel_y + 184U, 0x00D5E2F2U, 1U);
     draw_text("BOOTED THROUGH UEFI", panel_x + 36U, panel_y + 210U, 0x00D5E2F2U, 1U);
     draw_text("DESKTOP ONLY - NO APPS OR SHELL", panel_x + 36U, panel_y + 236U, 0x008EA7C7U, 1U);
 
@@ -199,4 +202,22 @@ int nuvex_testos_draw_desktop(const nuvex_boot_info_t *boot_info)
     draw_text("NUVEX TEST OS", 18U, g_height - 25U, 0x008EA7C7U, 1U);
 
     return 1;
+}
+
+void nuvex_testos_desktop_loop(const nuvex_boot_info_t *boot_info)
+{
+    for (;;) {
+        int key = nuvex_keyboard_read_char();
+        if (key < 0) {
+            __asm__ volatile ("hlt" ::: "memory");
+            continue;
+        }
+        if (key == 't' || key == 'T') {
+            if (nuvex_console_initialize(boot_info)) {
+                nuvex_shell_run();
+                nuvex_console_deactivate();
+            }
+            (void)nuvex_testos_draw_desktop(boot_info);
+        }
+    }
 }

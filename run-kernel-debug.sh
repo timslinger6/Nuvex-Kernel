@@ -10,7 +10,7 @@ if [[ ! -f "$ESP_DIR/EFI/BOOT/BOOTX64.EFI" || ! -f "$ESP_DIR/nuvex-kernel.elf" ]
     exit 1
 fi
 cp "$OVMF_VARS_TEMPLATE" "$OVMF_VARS"
-printf '%s\n' "Starting standalone Nuvex Kernel 0.3.0 Debug build..."
+printf '%s\n' "Starting standalone Nuvex Kernel 0.4.0 Debug build..."
 printf '%s\n' "Select [1] in the UEFI debug menu. The shell accepts keyboard input in the QEMU window."
 exec qemu-system-x86_64 \
     -machine q35 \

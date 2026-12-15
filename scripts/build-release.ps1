@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $DebugMode = $false
 $Mode = if ($DebugMode) { 'debug' } else { 'release' }
@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) { throw "Nuvex Kernel $Mode UEFI link failed." }
 Copy-Item "$UefiBuild\BOOTX64.EFI" "$BootDirectory\BOOTX64.EFI" -Force
 Copy-Item "$KernelBuild\nuvex-kernel.elf" "$EspRoot\nuvex-kernel.elf" -Force
 Write-Output ""
-Write-Output "NUVEX KERNEL 0.3.0 $($Mode.ToUpperInvariant()) BUILD: SUCCESS"
+Write-Output "NUVEX KERNEL 0.4.0 $($Mode.ToUpperInvariant()) BUILD: SUCCESS"
 Write-Output "UEFI application: $BootDirectory\BOOTX64.EFI"
 Write-Output "Kernel image:     $EspRoot\nuvex-kernel.elf"
 Write-Output 'Boot using UEFI firmware and a FAT32 EFI System Partition.'

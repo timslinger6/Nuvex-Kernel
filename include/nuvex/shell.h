@@ -26,7 +26,7 @@ typedef struct {
     void *context;
 } nuvex_shell_command_t;
 void nuvex_shell_initialize(void);
-_Noreturn void nuvex_shell_run(void);
+void nuvex_shell_run(void);
 int nuvex_shell_register_command(const nuvex_shell_command_t *command);
 uint32_t nuvex_shell_command_count(void);
 void nuvex_shell_write(const char *text);

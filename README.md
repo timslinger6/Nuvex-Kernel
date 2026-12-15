@@ -1,8 +1,8 @@
-﻿# Nuvex Kernel
+# Nuvex Kernel
 
 Nuvex Kernel is an independent x86_64 monolithic-kernel project intended to become a reusable foundation for operating-system developers.
 
-## Version 0.3.0 development preview
+## Version 0.4.0 development preview
 
 - Architecture: x86_64
 - Firmware: UEFI
@@ -12,7 +12,7 @@ Nuvex Kernel is an independent x86_64 monolithic-kernel project intended to beco
 - Build tools: CMake, Ninja, Clang and LLD
 - Build variants: Debug and Release
 - Integrated filesystem: NuvexFS RAM prototype
-- Integrated shell: Nuvex Kernel Shell 0.3.0
+- Integrated shell: Nuvex Kernel Shell 0.4.0
 - Shell ABI: version 1
 
 ## Build variants
@@ -29,9 +29,9 @@ Outputs are kept separate in build-debug\esp and build-release\esp. Each contain
 
 Debug uses the interactive diagnostic boot menu, -O0 and debug symbols. Release starts the kernel directly and uses -O2.
 
-## Nuvex Kernel Shell 0.3.0
+## Nuvex Kernel Shell 0.4.0
 
-The shell is compiled into the kernel. It is not a separate user application. Output is mirrored to COM1 and the UEFI framebuffer console. When the framebuffer console is active, input is read from the PS/2 keyboard using a basic US Set-1 keymap; COM1 input remains available as a fallback.
+The shell is compiled into the kernel. It is not a separate user application. Output is mirrored to COM1 and the UEFI framebuffer console. When the framebuffer console is active, input is read from the PS/2 keyboard using a basic US Set-1 keymap; COM1 input remains available as a fallback. The Test OS desktop opens the full-screen framebuffer shell with T and returns to the desktop with exit or logout.
 
 The built-in registry contains 100 command names. Core commands currently implemented include:
 
@@ -70,7 +70,7 @@ Example:
 
 The registry supports 128 commands in total: 100 built-ins and up to 28 additional OS commands in this version. Names and descriptions are copied into the registry. Duplicate names are rejected.
 
-The Test OS registers an extra command named osinfo during startup as an integration test of the public Shell ABI.
+The Test OS registers osinfo and an administrator-only ospanic command. The latter tests the public TRIGGER_KERNEL_PANIC event.
 
 ### Administrator commands and sudo
 
@@ -79,7 +79,7 @@ Commands can be marked with NUVEX_SHELL_COMMAND_ADMIN. The shell blocks those co
     mkdir projects
     sudo mkdir projects
 
-In this 0.3.0 preview, sudo grants one-command authorization through the shell registry. There is not yet a user database, password authentication, user mode, syscall boundary or process isolation. Kernel code still executes at kernel privilege, so this is a development permission gate, not yet Linux-equivalent root security. A real multi-user privilege system requires those foundations before it can safely grant unrestricted administrative capabilities.
+In this 0.4.0 preview, sudo grants one-command authorization through the shell registry. There is not yet a user database, password authentication, user mode, syscall boundary or process isolation. Kernel code still executes at kernel privilege, so this is a development permission gate, not yet Linux-equivalent root security. A real multi-user privilege system requires those foundations before it can safely grant unrestricted administrative capabilities.
 
 ## Memory management
 
@@ -115,7 +115,7 @@ The current implementation is a bounded RAM-backed filesystem prototype. It prov
 - file creation, removal, reads and writes;
 - node metadata;
 - validation for duplicate entries, invalid names, capacity limits and non-empty directories;
-- boot-time create/write/read/compare self-tests.
+- boot-time create/write/read/compare self-tests and a metadata/tree integrity checker exposed through the shell command sudo fsck.
 
 Current limits: 32 nodes, names up to 31 characters, 2,048 bytes per file. Data is volatile and disappears at reboot. There is no block-device driver, persistent allocation map, disk superblock, or on-disk mount support yet. The UEFI System Partition remains FAT32 so standard UEFI firmware can load BOOTX64.EFI.
 
@@ -128,7 +128,7 @@ Run it from Ubuntu on WSL:
     cd /mnt/e/NuvexKernel/test-os
     ./run.sh
 
-The desktop appears in the QEMU graphics window. The shell is displayed in the framebuffer console and mirrored to the COM1 serial terminal. Keyboard input uses the basic US Set-1 keymap when the framebuffer console is active.
+The desktop appears in the QEMU graphics window. Press T to open the full-screen Nuvex Kernel Shell; exit or logout returns to the desktop. Shell output is displayed in the framebuffer and mirrored to COM1.
 
 ## Boot protocol
 
@@ -158,3 +158,57 @@ This is an early development kernel, not production-ready. It currently uses a f
 
 The 0.1.0 source snapshot is preserved in backups/0.1.0-before-020.
 
+
+## Panic System 2.0
+
+The 0.4.0 panic path disables maskable interrupts immediately, prevents normal kernel execution from continuing, renders a dedicated framebuffer screen, and writes best-effort diagnostics to COM1 without waiting forever for an unresponsive serial port. A second panic while the panic handler is already active halts immediately.
+
+Panic codes distinguish boot information, missing required files/components, memory failures, all 32 architectural CPU exception vectors, interrupt/driver failures, scheduler failures, filesystem failures, and OS-requested panics. The vector plus CPU error code are included in serial diagnostics. Before the kernel is loaded, the UEFI bootloader displays a separate BOOT FAILURE screen if the kernel image is missing, unreadable, invalid, or cannot be loaded; the kernel cannot panic before it has started. The current build does not yet provide a symbolicated stack trace or a full register dump.
+
+### OS-triggered kernel panic event
+
+An OS can request an immediate kernel panic through the public event API in `include/nuvex/event.h`:
+
+    #include <nuvex/event.h>
+    #include <nuvex/panic.h>
+
+    if (!required_system_file_exists) {
+        nuvex_event_trigger(TRIGGER_KERNEL_PANIC, NUVEX_PANIC_REQUIRED_FILE_MISSING,
+            "REQUIRED SYSTEM FILE /SYSTEM/BOOT.CFG IS MISSING");
+    }
+
+`TRIGGER_KERNEL_PANIC` is terminal and does not return. Use it only when a required system component is missing or continuing could leave the OS in an unsafe state. Ordinary recoverable errors should be reported and handled without a panic.
+
+The Test OS registers an `ospanic` shell command as an integration test. It is an administrator-only debug command and intentionally halts the virtual machine with the OS-requested panic code.
+## Panic Screen 3.0
+
+Panic Screen 3.0 adds a diagnostic section to the framebuffer panic display. OS- and kernel-requested panics identify their source as a kernel/OS event. CPU exceptions display the exception vector and CPU error code. Page faults additionally capture CR2, the CPU fault-address register, and display it on screen and in COM1 diagnostics.
+
+The panic handler still stops normal execution immediately and halts the CPU. Register snapshots and a reliable stack trace are not yet included; those require a dedicated assembly exception frame and stack-unwinding support.
+## Nuvex Recovery System 1.0
+
+OS projects can enter the interactive recovery interface through the public event API:
+
+    #include <nuvex/event.h>
+    #include <nuvex/panic.h>
+
+    nuvex_event_trigger(
+        TRIGGER_PANIC_RECOVERY,
+        NUVEX_PANIC_REQUIRED_FILE_MISSING,
+        "A REQUIRED SYSTEM FILE IS MISSING"
+    );
+
+The recovery interface supports keyboard selection, a second report page, and a framebuffer recovery terminal in the QEMU window. Use the arrow keys to select an action, Enter to open it, and Page Up/Page Down to switch report pages. The recovery terminal accepts help, status, fs, report, and exit. COM1 remains an additional debug output. The diagnostic percentage reports panic-context capture, not a prediction that the operating system has been repaired.
+
+This is an early recovery interface. Repair and restore are limited to safe RAM metadata checks; the hardware test is a basic CPUID check. Kernel reinstall and OS uninstall are blocked because persistent storage and an installer are not implemented. Restart uses a legacy keyboard-controller reset request. Those entries are intentionally non-destructive placeholders. The shutdown entry halts the CPU; it is not yet an ACPI power-off implementation. No disk data is erased by this preview.
+## NuvexFS host tests
+
+Run the standalone filesystem API tests from PowerShell:
+
+    clang -std=c17 -Wall -Wextra -Werror -I .\include .\tests\nuvexfs_host_test.c .\kernel\fs\nuvexfs.c -o .\build-release\nuvexfs_host_test.exe
+    .\build-release\nuvexfs_host_test.exe
+
+The tests cover initialization, nested directories, file reads/writes, duplicate-name rejection, invalid names, non-empty directory protection, node removal, and metadata integrity.
+## Terminal scrollback
+
+In the framebuffer shell, press Page Up to scroll backward through terminal output and Page Down to return toward the newest output. The console retains a bounded 8 KiB character history. The recovery terminal also supports Page Up and Page Down for its command history. Enter, including keypad Enter, submits recovery commands.

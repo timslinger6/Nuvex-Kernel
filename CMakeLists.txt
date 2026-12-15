@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-project(NuvexKernel VERSION 0.3.0 LANGUAGES C ASM)
+project(NuvexKernel VERSION 0.4.0 LANGUAGES C ASM)
 
 option(NUVEX_DEBUG_BUILD "Enable kernel diagnostics and debug features" ON)
 option(NUVEX_TEST_OS "Build the standalone Nuvex Test OS instead of the kernel idle entry" OFF)
@@ -15,6 +15,7 @@ set(NUVEX_KERNEL_SOURCES
     arch/x86_64/descriptors.S
     arch/x86_64/interrupts.S
     kernel/panic/panic.c
+    kernel/core/event.c
     kernel/fs/nuvexfs.c
     kernel/memory/pmm.c
     kernel/memory/heap.c
