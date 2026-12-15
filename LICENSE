@@ -1,12 +1,54 @@
-﻿BSD Zero Clause License
+﻿# Nuvex Kernel Proprietary License (NKPL)
+Version 1.0
 
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted.
+Copyright (c) 2026 Nuvex Kernel Contributors
 
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+## 1. Private Use
+
+Individuals may use Nuvex Kernel free of charge for personal, non-commercial projects.
+
+## 2. Educational Use
+
+Schools, universities, students, teachers and other educational institutions may use Nuvex Kernel free of charge for educational purposes, including teaching, research, experiments and student projects.
+
+## 3. Private Modifications
+
+Individuals may modify the source code for personal and educational projects.
+
+## 4. Redistribution
+
+Redistribution is permitted for personal and educational purposes, provided that this license and the original copyright notices remain included.
+
+## 5. Commercial Use
+
+Companies, businesses and other commercial organizations must obtain written permission from the copyright holder before using, modifying, distributing or integrating Nuvex Kernel into commercial products or services.
+
+Commercial licensing requests must be sent to:
+
+**Email:** [YOUR-GMAIL-ADDRESS]
+
+Commercial use is not permitted without prior written authorization.
+
+## 6. Commercial Agreements
+
+Commercial licensing conditions, including fees, permitted uses and distribution rights, will be agreed individually in writing.
+
+## 7. Restrictions
+
+No commercial organization may use Nuvex Kernel under the free personal or educational permissions to avoid obtaining a commercial license.
+
+## 8. No Warranty
+
+Nuvex Kernel is provided "AS IS", without warranty of any kind, express or implied.
+
+The copyright holders are not liable for damages arising from the use of the software, to the extent permitted by applicable law.
+
+## 9. License Changes
+
+The copyright holder may publish updated versions of this license.
+
+Previously granted permissions remain subject to the license version under which they were granted.
+
+---
+
+**Nuvex Kernel — Built for developers.**
