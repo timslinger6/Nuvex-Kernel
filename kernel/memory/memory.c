@@ -13,7 +13,7 @@ int nuvex_memory_initialize(uint64_t map_address,uint64_t map_size,uint64_t desc
     void *second=nuvex_heap_allocate(256);
     if(first==0 || second==0) return 0;
     if(nuvex_heap_free(first)!=NUVEX_HEAP_OK || nuvex_heap_free(second)!=NUVEX_HEAP_OK) return 0;
-    nuvex_serial_write("PMM: UEFI conventional memory initialized.\n");
+    nuvex_serial_write("PMM: Conventional memory map initialized.\n");
     nuvex_serial_write("PMM: Physical page allocate/free self-test passed.\n");
     nuvex_serial_write("Heap: 256 KiB kernel heap initialized.\n");
     nuvex_serial_write("Heap: Allocate/free self-test passed.\n");

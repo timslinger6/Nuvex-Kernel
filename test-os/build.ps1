@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 $Root = Split-Path -Parent $PSScriptRoot
 $TestOsRoot = Join-Path $Root 'test-os'
@@ -12,8 +12,10 @@ New-Item -ItemType Directory -Path $KernelBuild,$UefiBuild,$BootDirectory -Force
 
 cmake -S $Root -B $KernelBuild -G Ninja `
     -DCMAKE_C_COMPILER=clang `
+    -DCMAKE_CXX_COMPILER=clang++ `
     -DCMAKE_ASM_COMPILER=clang `
     -DCMAKE_C_COMPILER_TARGET=x86_64-unknown-none-elf `
+    -DCMAKE_CXX_COMPILER_TARGET=x86_64-unknown-none-elf `
     -DCMAKE_ASM_COMPILER_TARGET=x86_64-unknown-none-elf `
     -DNUVEX_DEBUG_BUILD=OFF `
     -DNUVEX_TEST_OS=ON

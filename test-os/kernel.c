@@ -4,6 +4,7 @@
 #include <nuvex/cpu_info.h>
 #include <nuvex/pci.h>
 #include <nuvex/interrupts.h>
+#include <nuvex/language_abi.h>
 #include <nuvex/timer.h>
 #include <nuvex/vm.h>
 #include <nuvex/memory.h>
@@ -62,7 +63,7 @@ _Noreturn void nuvex_kernel_main(const nuvex_boot_info_t *boot_info)
     nuvex_serial_initialize();
     nuvex_descriptors_initialize();
     nuvex_cpu_info_initialize();
-    nuvex_serial_write("\nNUVEX TEST OS / KERNEL 0.4.0\nBoot mode: UEFI x86_64\nInitializing kernel services...\n");
+    nuvex_serial_write("\nNUVEX TEST OS / KERNEL 0.5.0\nBoot mode: UEFI x86_64\nInitializing kernel services...\n");
     if (boot_info==0)
         nuvex_panic_raise(NUVEX_PANIC_BOOT_INFO_INVALID,"TEST OS REQUIRED BOOT INFORMATION IS MISSING");
     if (boot_info->magic!=NUVEX_BOOT_INFO_MAGIC)
@@ -76,6 +77,7 @@ _Noreturn void nuvex_kernel_main(const nuvex_boot_info_t *boot_info)
     if (!nuvex_vm_initialize(boot_info->framebuffer_address,boot_info->framebuffer_size))
         nuvex_panic_raise(NUVEX_PANIC_MEMORY_MANAGER_FAILED,"TEST OS VIRTUAL MEMORY INITIALIZATION FAILED");
     nuvex_pci_initialize();
+    nuvex_language_runtimes_initialize();
     initialize_test_filesystem();
     nuvex_interrupts_initialize();
     nuvex_timer_wait_for_ticks(3U);

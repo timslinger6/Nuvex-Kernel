@@ -10,7 +10,7 @@ $BootDirectory = Join-Path $EspRoot 'EFI\BOOT'
 New-Item -ItemType Directory -Path $KernelBuild,$UefiBuild,$BootDirectory -Force | Out-Null
 
 $DebugOption = if ($DebugMode) { 'ON' } else { 'OFF' }
-cmake -S $Root -B $KernelBuild -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_ASM_COMPILER=clang -DCMAKE_C_COMPILER_TARGET=x86_64-unknown-none-elf -DCMAKE_ASM_COMPILER_TARGET=x86_64-unknown-none-elf "-DNUVEX_DEBUG_BUILD=$DebugOption"
+cmake -S $Root -B $KernelBuild -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_ASM_COMPILER=clang -DCMAKE_C_COMPILER_TARGET=x86_64-unknown-none-elf -DCMAKE_CXX_COMPILER_TARGET=x86_64-unknown-none-elf -DCMAKE_ASM_COMPILER_TARGET=x86_64-unknown-none-elf "-DNUVEX_DEBUG_BUILD=$DebugOption"
 if ($LASTEXITCODE -ne 0) { throw "Nuvex Kernel $Mode CMake configuration failed." }
 cmake --build $KernelBuild --verbose
 if ($LASTEXITCODE -ne 0) { throw "Nuvex Kernel $Mode build failed." }
@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) { throw "Nuvex Kernel $Mode UEFI link failed." }
 Copy-Item "$UefiBuild\BOOTX64.EFI" "$BootDirectory\BOOTX64.EFI" -Force
 Copy-Item "$KernelBuild\nuvex-kernel.elf" "$EspRoot\nuvex-kernel.elf" -Force
 Write-Output ""
-Write-Output "NUVEX KERNEL 0.4.0 $($Mode.ToUpperInvariant()) BUILD: SUCCESS"
+Write-Output "NUVEX KERNEL 0.5.0 $($Mode.ToUpperInvariant()) BUILD: SUCCESS"
 Write-Output "UEFI application: $BootDirectory\BOOTX64.EFI"
 Write-Output "Kernel image:     $EspRoot\nuvex-kernel.elf"
 Write-Output 'Boot using UEFI firmware and a FAT32 EFI System Partition.'

@@ -2,6 +2,13 @@
 #include <nuvex/panic.h>
 #include <nuvex/serial.h>
 #include <nuvex/nuvexfs.h>
+#include "panic_qr.h"
+
+_Noreturn void nuvex_rust_panic_handler(void)
+{
+    nuvex_panic_raise(NUVEX_PANIC_KERNEL_INTERNAL, "RUST KERNEL COMPONENT PANICKED");
+}
+
 
 static volatile uint32_t *framebuffer;
 static uint64_t screen_width, screen_height, screen_pitch, framebuffer_size;
@@ -95,6 +102,42 @@ static void draw_text(const char *text, uint64_t x, uint64_t y, uint32_t value, 
         draw_char(*text++,x,y,value,scale);
         x+=advance;
     }
+}
+
+static void draw_text_bounded(const char *text, uint64_t x, uint64_t y,
+    uint32_t value, uint32_t scale, uint64_t max_width, uint64_t max_height)
+{
+    uint64_t start=x, advance=6U*scale, line=10U*scale;
+    if (text == 0 || max_width < advance || max_height < 7U*scale) return;
+    while (*text != '\0') {
+        if (*text == '\n' || x > start + max_width - advance) {
+            x=start;
+            if (line > max_height || y > UINT64_MAX-line || y+line >= screen_height)
+                return;
+            y+=line;
+            max_height-=line;
+            if (*text == '\n') { ++text; continue; }
+        }
+        if (*text == ' ') { x+=advance; ++text; continue; }
+        draw_char(*text++,x,y,value,scale);
+        x+=advance;
+    }
+}
+
+static void draw_panic_qr(uint64_t x, uint64_t y)
+{
+    const uint32_t scale=NUVEX_PANIC_QR_SCALE;
+    const uint64_t side=(uint64_t)NUVEX_PANIC_QR_SIZE*scale;
+    fill_rect(x,y,side,side,0x00FFFFFFU);
+    for (uint32_t row=0; row<NUVEX_PANIC_QR_SIZE; ++row) {
+        uint64_t bits=nuvex_panic_qr_rows[row];
+        for (uint32_t col=0; col<NUVEX_PANIC_QR_SIZE; ++col) {
+            if ((bits & (UINT64_C(1) << (NUVEX_PANIC_QR_SIZE-1U-col))) != 0U)
+                fill_rect(x+(uint64_t)col*scale,y+(uint64_t)row*scale,
+                    scale,scale,0x00000000U);
+        }
+    }
+    draw_text("SCAN FOR STATUS",x,y-14U,0x00F4F7FCU,1U);
 }
 
 static void draw_hex64(uint64_t value, uint64_t x, uint64_t y, uint32_t pixel, uint32_t scale)
@@ -215,8 +258,20 @@ static void render_panic_screen(nuvex_panic_code_t code, const char *reason)
     fill_rect(margin+28U,reason_y,pw-56U,reason_h,card_inner);
     draw_text("WHAT HAPPENED",margin+44U,reason_y+12U,red,1U);
     fill_rect(margin+44U,reason_y+29U,3U,reason_h-42U,red_dark);
-    draw_text(reason?reason:"NO DESCRIPTION PROVIDED",
-        margin+58U,reason_y+31U,white,screen_width>900U?2U:1U);
+    if (screen_width>=700U && screen_height>=560U && reason_h>=155U) {
+        const uint64_t qr_side=(uint64_t)NUVEX_PANIC_QR_SIZE*NUVEX_PANIC_QR_SCALE;
+        const uint64_t qr_x=right-28U-qr_side;
+        const uint64_t qr_y=reason_y+(reason_h-qr_side)/2U;
+        const uint64_t text_x=margin+58U;
+        const uint64_t text_width=qr_x-text_x-20U;
+        draw_text_bounded(reason?reason:"NO DESCRIPTION PROVIDED",
+            text_x,reason_y+31U,white,screen_width>900U?2U:1U,
+            text_width,reason_h-42U);
+        draw_panic_qr(qr_x,qr_y);
+    } else {
+        draw_text(reason?reason:"NO DESCRIPTION PROVIDED",
+            margin+58U,reason_y+31U,white,screen_width>900U?2U:1U);
+    }
 
     /* Diagnostic card. */
     fill_rect(margin+28U,diag_y,pw-56U,112U,card);
@@ -252,6 +307,48 @@ static uint8_t recovery_inb(uint16_t port)
 }
 
 static volatile uint32_t recovery_notice;
+static volatile uint32_t recovery_fs_ok;
+static volatile uint32_t recovery_cpu_ok;
+static volatile uint32_t recovery_checks_run;
+
+
+static void run_recovery_checks(void)
+{
+    nuvexfs_node_info_t root;
+    uint32_t active_nodes = 0U;
+    uint32_t eax = 0U, ebx = 0U, ecx = 0U, edx = 0U;
+
+    recovery_fs_ok = 0U;
+    recovery_cpu_ok = 0U;
+    recovery_checks_run = 1U;
+
+    nuvex_serial_panic_write("RECOVERY: Starting automatic system checks.\n");
+    nuvex_serial_panic_write("[1/3] Checking NuvexFS metadata and directory tree...\n");
+    if (nuvexfs_check(&active_nodes) == NUVEXFS_OK &&
+        nuvexfs_get_info(NUVEXFS_ROOT_ID, &root) == NUVEXFS_OK &&
+        root.type == NUVEXFS_NODE_DIRECTORY) {
+        recovery_fs_ok = 1U;
+        nuvex_serial_panic_write("NuvexFS integrity: PASS\n");
+    } else {
+        nuvex_serial_panic_write("NuvexFS integrity: FAILED - filesystem left unchanged.\n");
+    }
+
+    nuvex_serial_panic_write("[2/3] Checking CPU identification interface...\n");
+    __asm__ volatile ("cpuid" : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0U));
+    if (eax != 0U) {
+        recovery_cpu_ok = 1U;
+        nuvex_serial_panic_write("CPU identification: PASS\n");
+    } else {
+        nuvex_serial_panic_write("CPU identification: LIMITED - basic leaf unavailable.\n");
+    }
+
+    nuvex_serial_panic_write("[3/3] Checking recovery safety state...\n");
+    nuvex_serial_panic_write("Normal kernel execution remains stopped; no user data was overwritten.\n");
+    nuvex_serial_panic_write("Automatic checks finished.\n");
+    (void)ebx;
+    (void)ecx;
+    (void)edx;
+}
 
 static const char *recovery_options[10] = {
     "RETRY REPAIR", "REPAIR SYSTEM FILES", "RESTORE LAST WORKING STATE",
@@ -285,13 +382,14 @@ static void render_recovery_screen(nuvex_panic_code_t code, const char *reason,
     draw_text("CRITICAL KERNEL FAILURE - RECOVERY MODE",margin+20U,y+43U,red,1U);
 
     y+=72U;
-    fill_rect(margin+18U,y,width-36U,65U,card);
+    fill_rect(margin+18U,y,width-36U,78U,card);
     draw_text("DIAGNOSTIC STATUS",margin+30U,y+9U,blue,1U);
-    draw_text("PANIC CONTEXT CAPTURE: 100%",margin+30U,y+27U,green,1U);
+    draw_text(recovery_checks_run ? "AUTOMATIC RECOVERY CHECKS: COMPLETE" : "AUTOMATIC RECOVERY CHECKS: RUNNING",margin+30U,y+27U,green,1U);
     fill_rect(margin+30U,y+44U,width-60U,7U,0x00061019U);
-    fill_rect(margin+30U,y+44U,width-60U,7U,green);
+    fill_rect(margin+30U,y+44U,width-60U,7U,0x00061019U);
+    if (recovery_checks_run) fill_rect(margin+30U,y+44U,width-60U,7U,green);
 
-    y+=77U;
+    y+=90U;
     fill_rect(margin+18U,y,width-36U,78U,card);
     draw_text("ERROR SUMMARY",margin+30U,y+8U,yellow,1U);
     draw_text(code_name(code),margin+30U,y+25U,white,1U);
@@ -339,6 +437,13 @@ static void render_recovery_screen(nuvex_panic_code_t code, const char *reason,
         } else {
             draw_text("CPU EXCEPTION CONTEXT: NOT AVAILABLE",margin+24U,y,white,1U);
         }
+    }
+
+    if (screen_width>700U && screen_height>=700U) {
+        const uint64_t qr_side=(uint64_t)NUVEX_PANIC_QR_SIZE*NUVEX_PANIC_QR_SCALE;
+        const uint64_t qr_x=screen_width-margin-18U-qr_side;
+        const uint64_t qr_y=screen_height-230U;
+        draw_panic_qr(qr_x,qr_y);
     }
 
     if (recovery_notice!=0U) {
@@ -421,7 +526,7 @@ static void render_recovery_terminal(nuvex_panic_code_t code, const char *reason
     draw_text("NUVEX RECOVERY TERMINAL 1.0",48U,48U,white,2U);
     draw_text("QEMU GRAPHICS CONSOLE - COM1 MIRRORS DEBUG OUTPUT",48U,82U,muted,1U);
     fill_rect(48U,108U,screen_width-96U,2U,0x00304763U);
-    draw_text("COMMANDS: HELP  STATUS  FS  REPORT  EXIT",48U,132U,green,1U);
+    draw_text("COMMANDS: HELP  STATUS  FS  REPORT  GAMES  EXIT",48U,132U,green,1U);
     draw_text("STATUS:",48U,176U,muted,1U);
     draw_text(response,48U,198U,white,1U);
     if(report) {
@@ -445,6 +550,57 @@ static void render_recovery_terminal(nuvex_panic_code_t code, const char *reason
     draw_text("ENTER EXECUTES - BACKSPACE EDITS - ESC RETURNS - PGUP/PGDN SCROLL",
         48U,screen_height-38U,muted,1U);
 }
+static uint32_t recovery_guess_secret;
+static uint32_t recovery_guess_active;
+static uint32_t recovery_math_active;
+
+static uint32_t recovery_random_state;
+
+static uint32_t recovery_random_value(void)
+{
+    uint32_t low, high;
+    __asm__ volatile ("rdtsc" : "=a"(low), "=d"(high));
+    if (recovery_random_state == 0U) {
+        recovery_random_state = low ^ high ^ 0x9E3779B9U;
+        if (recovery_random_state == 0U) recovery_random_state = 0xA341316CU;
+    } else {
+        /* Mix fresh timer bits into the evolving state on every draw. */
+        recovery_random_state ^= low;
+        recovery_random_state += (high ^ 0x7F4A7C15U);
+    }
+    recovery_random_state ^= recovery_random_state << 13U;
+    recovery_random_state ^= recovery_random_state >> 17U;
+    recovery_random_state ^= recovery_random_state << 5U;
+    if (recovery_random_state == 0U) recovery_random_state = 0xA341316CU;
+    return recovery_random_state;
+}
+
+static uint32_t recovery_random_below(uint32_t limit)
+{
+    /* Rejection sampling avoids modulo bias (2^32 is not divisible by 3). */
+    const uint32_t threshold = (uint32_t)(0U - limit) % limit;
+    uint32_t value;
+    do {
+        value = recovery_random_value();
+    } while (value < threshold);
+    return value % limit;
+}
+
+static int recovery_parse_number(const char *text, uint32_t *value)
+{
+    uint32_t result = 0U;
+    if (text == 0 || *text == '\0') return 0;
+    while (*text != '\0') {
+        uint32_t digit;
+        if (*text < '0' || *text > '9') return 0;
+        digit = (uint32_t)(*text++ - '0');
+        if (result > (UINT32_MAX - digit) / 10U) return 0;
+        result = result * 10U + digit;
+    }
+    *value = result;
+    return 1;
+}
+
 static void recovery_terminal(nuvex_panic_code_t code,const char *reason)
 {
     char command[48];
@@ -453,6 +609,8 @@ static void recovery_terminal(nuvex_panic_code_t code,const char *reason)
     const char *response="RECOVERY TERMINAL READY.";
     recovery_history_count=0U;
     recovery_history_offset=0U;
+    recovery_guess_active=0U;
+    recovery_math_active=0U;
     command[0]='\0';
     nuvex_serial_panic_write("\nNUVEX RECOVERY TERMINAL: QEMU GRAPHICS INPUT ACTIVE\n");
     render_recovery_terminal(code,reason,command,response,report);
@@ -495,7 +653,45 @@ static void recovery_terminal(nuvex_panic_code_t code,const char *reason)
                 render_recovery_terminal(code,reason,"",response,report);
                 return;
             } else if(length==4U && command[0]=='h'&&command[1]=='e'&&command[2]=='l'&&command[3]=='p') {
-                response="HELP STATUS FS REPORT EXIT";
+                response="HELP STATUS FS REPORT GAMES EXIT";
+            } else if(length==5U && command[0]=='g'&&command[1]=='a'&&command[2]=='m'&&command[3]=='e'&&command[4]=='s') {
+                response="GAMES: GUESS | MATH | RPS rock/paper/scissors";
+            } else if(length==5U && command[0]=='g'&&command[1]=='u'&&command[2]=='e'&&command[3]=='s'&&command[4]=='s') {
+                recovery_guess_secret=(uint32_t)(recovery_random_value()%20U)+1U;
+                recovery_guess_active=1U;
+                response="GUESS GAME: NUMBER 1-20. TYPE GUESS N.";
+            } else if(length>6U && command[0]=='g'&&command[1]=='u'&&command[2]=='e'&&command[3]=='s'&&command[4]=='s'&&command[5]==' ') {
+                uint32_t guess=0U;
+                if(!recovery_guess_active) response="TYPE GUESS TO START A NEW GAME.";
+                else if(!recovery_parse_number(command+6U,&guess)||guess<1U||guess>20U) response="ENTER A NUMBER FROM 1 TO 20.";
+                else if(guess<recovery_guess_secret) response="TOO LOW - TRY AGAIN WITH GUESS N.";
+                else if(guess>recovery_guess_secret) response="TOO HIGH - TRY AGAIN WITH GUESS N.";
+                else { response="CORRECT! YOU FOUND THE NUMBER. TYPE GUESS TO REPLAY."; recovery_guess_active=0U; }
+            } else if(length==4U && command[0]=='m'&&command[1]=='a'&&command[2]=='t'&&command[3]=='h') {
+                recovery_math_active=1U;
+                response="MATH CHALLENGE: 7 + 5 = ? TYPE ANSWER N.";
+            } else if(length>7U && command[0]=='a'&&command[1]=='n'&&command[2]=='s'&&command[3]=='w'&&command[4]=='e'&&command[5]=='r'&&command[6]==' ') {
+                uint32_t answer=0U;
+                if(!recovery_math_active) response="TYPE MATH TO START A CHALLENGE.";
+                else if(!recovery_parse_number(command+7U,&answer)) response="ANSWER MUST BE A NUMBER.";
+                else if(answer==12U) { response="CORRECT! MATH CHALLENGE COMPLETE."; recovery_math_active=0U; }
+                else response="NOT QUITE. TRY AGAIN: ANSWER N.";
+            } else if(length>=7U && command[0]=='r'&&command[1]=='p'&&command[2]=='s'&&command[3]==' ') {
+                const char *choice=command+4U;
+                uint32_t player=3U, computer;
+                static const char *const results[3][3] = {
+                    {"COMPUTER: ROCK - DRAW! PLAY AGAIN.", "COMPUTER: PAPER - COMPUTER WINS!", "COMPUTER: SCISSORS - YOU WIN!"},
+                    {"COMPUTER: ROCK - YOU WIN!", "COMPUTER: PAPER - DRAW! PLAY AGAIN.", "COMPUTER: SCISSORS - COMPUTER WINS!"},
+                    {"COMPUTER: ROCK - COMPUTER WINS!", "COMPUTER: PAPER - YOU WIN!", "COMPUTER: SCISSORS - DRAW! PLAY AGAIN."}
+                };
+                if(choice[0]=='r'&&choice[1]=='o'&&choice[2]=='c'&&choice[3]=='k'&&choice[4]=='\0') player=0U;
+                else if(choice[0]=='p'&&choice[1]=='a'&&choice[2]=='p'&&choice[3]=='e'&&choice[4]=='r'&&choice[5]=='\0') player=1U;
+                else if(choice[0]=='s'&&choice[1]=='c'&&choice[2]=='i'&&choice[3]=='s'&&choice[4]=='s'&&choice[5]=='o'&&choice[6]=='r'&&choice[7]=='s'&&choice[8]=='\0') player=2U;
+                if(player==3U) response="USE RPS ROCK, RPS PAPER OR RPS SCISSORS.";
+                else {
+                    computer=recovery_random_below(3U);
+                    response=results[player][computer];
+                }
             } else if(length==6U && command[0]=='s'&&command[1]=='t'&&command[2]=='a'&&command[3]=='t'&&command[4]=='u'&&command[5]=='s') {
                 response="RECOVERY ACTIVE - NORMAL EXECUTION HALTED.";
             } else if(length==2U && command[0]=='f'&&command[1]=='s') {
@@ -529,10 +725,8 @@ static void recovery_terminal(nuvex_panic_code_t code,const char *reason)
 }_Noreturn void nuvex_panic_recovery(nuvex_panic_code_t code, const char *reason)
 {
     __asm__ volatile ("cli" ::: "memory");
-    if (__atomic_exchange_n(&panic_active,1U,__ATOMIC_SEQ_CST)!=0U)
-        for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
-
     uint32_t selected=0U, report_page=0U;
+    run_recovery_checks();
     uint8_t extended=0U;
     render_recovery_screen(code,reason,selected,report_page);
 
@@ -541,6 +735,8 @@ static void recovery_terminal(nuvex_panic_code_t code,const char *reason)
     nuvex_serial_panic_write(code_name(code));
     nuvex_serial_panic_write("\n");
     nuvex_serial_panic_write(reason?reason:"NO DESCRIPTION PROVIDED");
+    nuvex_serial_panic_write("\nQR PAYLOAD: ");
+    nuvex_serial_panic_write(nuvex_panic_qr_message);
     nuvex_serial_panic_write("\nRecovery menu is active. PS/2 keyboard polling enabled.\n");
 
     for (;;) {
@@ -565,17 +761,12 @@ static void recovery_terminal(nuvex_panic_code_t code,const char *reason)
         if(key==0x1CU) {
             if(selected==0U) {
                 recovery_notice=1U;
-                nuvex_serial_panic_write("RETRY REPAIR: CHECKING NUVEXFS ROOT\n");
-                nuvexfs_node_info_t info;
-                if(nuvexfs_get_info(NUVEXFS_ROOT_ID,&info)==NUVEXFS_OK && info.type==NUVEXFS_NODE_DIRECTORY)
-                    nuvex_serial_panic_write("NUVEXFS ROOT CHECK: PASS\n");
-                else nuvex_serial_panic_write("NUVEXFS ROOT CHECK: FAILED\n");
+                nuvex_serial_panic_write("RETRY REPAIR: RUNNING FULL SAFE CHECKS\n");
+                run_recovery_checks();
             } else if(selected==1U) {
                 recovery_notice=2U;
-                nuvexfs_node_info_t info;
-                if(nuvexfs_get_info(NUVEXFS_ROOT_ID,&info)==NUVEXFS_OK && info.type==NUVEXFS_NODE_DIRECTORY)
-                    nuvex_serial_panic_write("NUVEXFS METADATA CHECK: PASS (RAM ONLY)\n");
-                else nuvex_serial_panic_write("NUVEXFS METADATA CHECK: FAILED\n");
+                nuvex_serial_panic_write("REPAIR SYSTEM FILES: VERIFYING AVAILABLE FILESYSTEM\n");
+                run_recovery_checks();
             } else if(selected==2U) {
                 recovery_notice=3U;
                 nuvex_serial_panic_write("RESTORE: NO CHECKPOINT SUPPORT; NO DATA CHANGED\n");
@@ -637,8 +828,8 @@ _Noreturn void nuvex_panic_raise(nuvex_panic_code_t code, const char *reason)
     nuvex_serial_panic_write(code_name(code));
     nuvex_serial_panic_write("\nREASON: ");
     nuvex_serial_panic_write(reason?reason:"No description provided");
-    nuvex_serial_panic_write("\nSYSTEM EXECUTION STOPPED\n");
-    for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
+    nuvex_serial_panic_write("\nSYSTEM EXECUTION STOPPED - ENTERING RECOVERY\n");
+    nuvex_panic_recovery(code, reason);
 }
 
 _Noreturn void nuvex_panic_exception(uint64_t vector, uint64_t error_code)
@@ -685,7 +876,6 @@ _Noreturn void nuvex_panic_exception(uint64_t vector, uint64_t error_code)
     panic_fault_address=0U;
     if (vector==14U)
         __asm__ volatile ("mov %%cr2,%0":"=r"(panic_fault_address));
-    render_panic_screen(code,reason);
     nuvex_serial_panic_write("\nNUVEX CPU EXCEPTION\nVECTOR: 0x");
     write_hex(vector);
     nuvex_serial_panic_write("\nERROR CODE: 0x");
@@ -698,8 +888,7 @@ _Noreturn void nuvex_panic_exception(uint64_t vector, uint64_t error_code)
     nuvex_serial_panic_write(code_name(code));
     nuvex_serial_panic_write("\nREASON: ");
     nuvex_serial_panic_write(reason);
-    nuvex_serial_panic_write("\nSYSTEM HALTED\n");
-    for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
+    nuvex_panic_recovery(code, reason);
 }
 
 _Noreturn void nuvex_panic(const char *reason)

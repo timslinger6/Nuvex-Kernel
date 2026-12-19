@@ -320,7 +320,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
 #else
     uint32_t choice = NUVEX_DEBUG_NORMAL;
     clear_screen();
-    print(L"NUVEX KERNEL 0.4.0 RELEASE BOOT\r\n");
+    print(L"NUVEX KERNEL 0.5.0 RELEASE BOOT\r\n");
     print(L"Starting kernel...\r\n");
 #endif
 
@@ -338,6 +338,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
 
     nuvex_boot_info_t info = {0};
     info.magic = NUVEX_BOOT_INFO_MAGIC;
+    info.boot_mode = NUVEX_BOOT_MODE_UEFI;
     info.debug_action = choice;
     if (!get_framebuffer(&info)) {
         print(L"WARNING: GOP framebuffer unavailable; panic output will use serial only.\r\n");

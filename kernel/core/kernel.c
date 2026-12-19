@@ -2,15 +2,20 @@
 #include <nuvex/console.h>
 #include <nuvex/descriptors.h>
 #include <nuvex/cpu_info.h>
+#include <nuvex/cpu_security.h>
 #include <nuvex/pci.h>
 #include <nuvex/interrupts.h>
+#include <nuvex/language_abi.h>
 #include <nuvex/timer.h>
 #include <nuvex/vm.h>
 #include <nuvex/memory.h>
 #include <nuvex/nuvexfs.h>
+#include <nuvex/nexusfs_runtime.h>
 #include <nuvex/panic.h>
 #include <nuvex/serial.h>
 #include <nuvex/shell.h>
+
+extern uintptr_t __stack_chk_guard;
 
 #ifndef NUVEX_DEBUG_BUILD
 #define NUVEX_DEBUG_BUILD 0
@@ -57,7 +62,7 @@ static void test_memory_map(const nuvex_boot_info_t *info)
 
 static void initialize_filesystem(void)
 {
-    static const char contents[]="Nuvex Kernel 0.4.0";
+    static const char contents[]="Nuvex Kernel 0.5.0";
     char readback[sizeof(contents)];
     uint32_t directory_id=0,file_id=0,bytes_read=0;
     if (nuvexfs_init()!=NUVEXFS_OK ||
@@ -79,11 +84,14 @@ _Noreturn void nuvex_kernel_main(const nuvex_boot_info_t *boot_info)
     nuvex_descriptors_initialize();
     nuvex_cpu_info_initialize();
 #if NUVEX_DEBUG_BUILD
-    nuvex_serial_write("\nNUVEX KERNEL 0.4.0 DEBUG BUILD\n");
+    nuvex_serial_write("\nNUVEX KERNEL 0.5.0 DEBUG BUILD\n");
 #else
-    nuvex_serial_write("\nNUVEX KERNEL 0.4.0 RELEASE BUILD\n");
+    nuvex_serial_write("\nNUVEX KERNEL 0.5.0 RELEASE BUILD\n");
 #endif
     nuvex_serial_write("Architecture: x86_64\nKernel core initialized.\n");
+    if (__stack_chk_guard == 0U)
+        nuvex_panic_raise(NUVEX_PANIC_STACK_FAULT,"STACK CANARY INITIALIZATION FAILED");
+    nuvex_serial_write("SECURITY: Stack canary initialized before C kernel entry.\n");
     if (boot_info==0)
         nuvex_panic_raise(NUVEX_PANIC_BOOT_INFO_INVALID,"REQUIRED BOOT INFORMATION STRUCTURE IS MISSING");
     if (boot_info->magic!=NUVEX_BOOT_INFO_MAGIC)
@@ -91,18 +99,27 @@ _Noreturn void nuvex_kernel_main(const nuvex_boot_info_t *boot_info)
     nuvex_panic_set_framebuffer(boot_info->framebuffer_address,boot_info->framebuffer_size,
         boot_info->framebuffer_width,boot_info->framebuffer_height,boot_info->framebuffer_pitch,
         boot_info->framebuffer_pixel_format);
-    nuvex_serial_write("Boot information validated.\nUEFI framebuffer received.\n");
+    nuvex_serial_write("Boot information validated.\nFramebuffer metadata received.\n");
+    nuvex_serial_write(boot_info->boot_mode==NUVEX_BOOT_MODE_BIOS ? "Boot mode: Legacy BIOS.\n" : "Boot mode: UEFI.\n");
     if (!nuvex_memory_initialize(boot_info->memory_map_address,boot_info->memory_map_size,
         boot_info->memory_map_descriptor_size))
         nuvex_panic_raise(NUVEX_PANIC_MEMORY_MANAGER_FAILED,"PHYSICAL MEMORY MANAGER OR KERNEL HEAP INITIALIZATION FAILED");
     if (!nuvex_vm_initialize(boot_info->framebuffer_address,boot_info->framebuffer_size))
         nuvex_panic_raise(NUVEX_PANIC_MEMORY_MANAGER_FAILED,"VIRTUAL MEMORY INITIALIZATION FAILED");
+    if (!nuvex_cpu_security_initialize())
+        nuvex_panic_raise(NUVEX_PANIC_KERNEL_INTERNAL,"CPU SECURITY INITIALIZATION FAILED");
+    if (!nuvex_vm_protect_kernel())
+        nuvex_panic_raise(NUVEX_PANIC_MEMORY_MANAGER_FAILED,"KERNEL PAGE PROTECTION INITIALIZATION FAILED");
     if (nuvex_console_initialize(boot_info))
         nuvex_serial_write("Framebuffer console initialized. Keyboard input enabled.\n");
     else
         nuvex_serial_write("Framebuffer console unavailable; using serial input.\n");
     nuvex_pci_initialize();
+    nuvex_language_runtimes_initialize();
     initialize_filesystem();
+    if (!nuvex_nexusfs_runtime_initialize())
+        nuvex_panic_raise(NUVEX_PANIC_FILESYSTEM_INIT_FAILED,"NEXUSFS RUNTIME FORMAT OR MOUNT FAILED");
+    nuvex_serial_write("NexusFS: RAM runtime mounted; create/read/CRC/remove self-test passed.\n");
 #if NUVEX_DEBUG_BUILD
     switch (boot_info->debug_action) {
         case NUVEX_DEBUG_PANIC: nuvex_panic_raise(NUVEX_PANIC_KERNEL_INTERNAL,"DEBUG TEST: MANUALLY TRIGGERED KERNEL PANIC");
@@ -127,7 +144,10 @@ _Noreturn void nuvex_kernel_main(const nuvex_boot_info_t *boot_info)
     nuvex_timer_wait_for_ticks(5U);
     nuvex_serial_write("PIT: Timer tick self-test passed.\n");
     nuvex_console_clear();
+    nuvex_shell_set_boot_mode(boot_info->boot_mode);
     nuvex_shell_initialize();
+    if (!nuvex_nexusfs_register_shell_command())
+        nuvex_panic_raise(NUVEX_PANIC_KERNEL_INTERNAL,"NEXUSFS SHELL COMMAND REGISTRATION FAILED");
     nuvex_shell_run();
     nuvex_cpu_halt();
 }

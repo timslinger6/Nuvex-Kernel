@@ -1,6 +1,6 @@
 # Nuvex Test OS
 
-Nuvex Test OS is a minimal UEFI-bootable desktop preview built on the shared Nuvex Kernel 0.4.0 subsystems.
+Nuvex Test OS is a minimal UEFI-bootable desktop preview built on the shared Nuvex Kernel 0.5.0 subsystems.
 
 This is a separate test operating-system target. It reuses the Nuvex UEFI bootloader and the kernel memory manager, virtual-memory bootstrap, interrupt handling, PCI discovery, timer, panic handling, NuvexFS, and integrated shell. Its OS-specific kernel entry initializes these services, draws the desktop, registers OS-owned shell commands, and starts the shell.
 
@@ -8,7 +8,7 @@ This is a separate test operating-system target. It reuses the Nuvex UEFI bootlo
 
 The system boots through the custom Nuvex UEFI bootloader, loads the kernel ELF, exits UEFI boot services, initializes kernel services, and draws a static desktop through the UEFI GOP framebuffer.
 
-The desktop is displayed in the QEMU graphics window. Press T to open Nuvex Kernel Shell 0.4.0; type commands with the QEMU keyboard. The shell output is rendered in the framebuffer and mirrored to COM1. Use exit or logout to return to the desktop. COM1 remains available as a serial fallback.
+The desktop is displayed in the QEMU graphics window. Press T to open Nuvex Kernel Shell 0.5.0; type commands with the QEMU keyboard. The shell output is rendered in the framebuffer and mirrored to COM1. Use exit or logout to return to the desktop. COM1 remains available as a serial fallback.
 
 The shell has 100 built-in commands. The Test OS registers osinfo through the public Nuvex Shell ABI 1 and ospanic as an administrator-only integration test for the public TRIGGER_KERNEL_PANIC event.
 

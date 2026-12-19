@@ -9,6 +9,7 @@
 #include <nuvex/heap.h>
 #include <nuvex/nuvexfs.h>
 #include <nuvex/panic.h>
+#include <nuvex/boot_info.h>
 
 #define SHELL_MAX_COMMANDS NUVEX_SHELL_MAX_COMMANDS
 #define LINE_CAPACITY 160U
@@ -32,6 +33,8 @@ typedef struct {
 static shell_entry_t registry[SHELL_MAX_COMMANDS];
 static uint32_t registry_count;
 static uint32_t shell_initialized;
+static uint32_t shell_boot_mode;
+void nuvex_shell_set_boot_mode(uint32_t mode) { shell_boot_mode = mode; }
 static uint32_t history_count;
 
 static int builtin_handler(int argc, const char *const argv[], void *context);
@@ -287,7 +290,7 @@ static int builtin_handler(int argc, const char *const argv[], void *context)
         case 1U: case 27U: case 94U: list_commands(); return 0;
         case 2U: nuvex_console_clear(); return 0;
         case 3U: case 24U: case 93U:
-            nuvex_serial_write("Nuvex Kernel 0.4.0 development | x86_64 | Shell ABI ");
+            nuvex_serial_write("Nuvex Kernel 0.5.0 development | x86_64 | Shell ABI ");
             print_u64(NUVEX_SHELL_ABI_VERSION); nuvex_serial_write("\n"); return 0;
         case 4U: {
             uint64_t ticks = nuvex_timer_ticks();
@@ -296,7 +299,9 @@ static int builtin_handler(int argc, const char *const argv[], void *context)
             print_u64(ticks % 100U); nuvex_serial_write(" seconds\n"); return 0;
         }
         case 5U: case 21U: case 23U:
-            nuvex_serial_write("Architecture: x86_64\nFirmware: UEFI\nKernel: Nuvex Kernel 0.4.0\n"); return 0;
+            nuvex_serial_write("Architecture: x86_64\nFirmware: ");
+            nuvex_serial_write(shell_boot_mode==NUVEX_BOOT_MODE_BIOS ? "Legacy BIOS\n" : "UEFI\n");
+            nuvex_serial_write("Kernel: Nuvex Kernel 0.5.0\n"); return 0;
         case 6U: case 8U: case 32U: case 33U: case 97U:
             nuvex_serial_write("Physical pages: "); print_u64(nuvex_pmm_total_pages());
             nuvex_serial_write(" total, "); print_u64(nuvex_pmm_free_pages());
@@ -375,7 +380,7 @@ static int builtin_handler(int argc, const char *const argv[], void *context)
         case 37U: nuvex_serial_write("PS/2 keyboard input translated to ASCII for the framebuffer shell.\n"); return 0;
         case 38U: nuvex_serial_write("Serial console: COM1 polling input/output.\n"); return 0;
         case 39U: case 40U: nuvex_serial_write("UEFI GOP framebuffer and boot information are active.\n"); return 0;
-        case 41U: nuvex_serial_write("Boot mode: UEFI x86_64.\n"); return 0;
+        case 41U: nuvex_serial_write(shell_boot_mode==NUVEX_BOOT_MODE_BIOS ? "Boot mode: Legacy BIOS x86_64.\n" : "Boot mode: UEFI x86_64.\n"); return 0;
         case 42U:
 #if NUVEX_DEBUG_BUILD
             nuvex_serial_write("Build mode: DEBUG.\n");
@@ -397,7 +402,7 @@ static int builtin_handler(int argc, const char *const argv[], void *context)
         case 53U: nuvex_serial_write("Uptime milliseconds: "); print_u64(nuvex_timer_ticks() * 10U); nuvex_serial_write("\n"); return 0;
         case 64U: nuvex_serial_write("sudo <command> runs one command with temporary admin authorization.\n"); return 0;
         case 65U: case 66U: case 67U: case 68U: case 70U: case 71U: case 72U:
-            nuvex_serial_write("Nuvex 0.4.0 preview has no user/password database. This feature is not active.\n"); return 0;
+            nuvex_serial_write("Nuvex 0.5.0 preview has no user/password database. This feature is not active.\n"); return 0;
         case 69U:
             nuvex_serial_write("Commands marked ADMIN require the sudo prefix. This is a shell authorization gate, not yet a multi-user security boundary.\n"); return 0;
         case 73U: nuvex_serial_write("System clock: no RTC driver; uptime is measured from PIT ticks.\n"); return 0;
@@ -405,7 +410,7 @@ static int builtin_handler(int argc, const char *const argv[], void *context)
             nuvex_serial_write("Platform power management is not implemented in this preview.\n"); return 0;
         case 78U: case 80U: case 81U: case 82U: case 85U: case 86U: case 87U:
         case 88U: case 90U: case 91U:
-            nuvex_serial_write("This command is registered, but its backing subsystem is not implemented in 0.4.0 preview.\n"); return 0;
+            nuvex_serial_write("This command is registered, but its backing subsystem is not implemented in 0.5.0 preview.\n"); return 0;
         case 49U:
             nuvex_serial_write("Drivers: serial, PCI discovery, legacy PIC, PIT timer, PS/2 raw keyboard.\n"); return 0;
         case 84U: {
@@ -421,7 +426,7 @@ static int builtin_handler(int argc, const char *const argv[], void *context)
         case 89U:
             nuvex_serial_write("Per-process memory is unavailable because process isolation is not implemented.\n"); return 0;
         case 92U:
-            nuvex_serial_write("Nuvex Kernel 0.4.0 | uptime ticks: "); print_u64(nuvex_timer_ticks());
+            nuvex_serial_write("Nuvex Kernel 0.5.0 | uptime ticks: "); print_u64(nuvex_timer_ticks());
             nuvex_serial_write(" | free pages: "); print_u64(nuvex_pmm_free_pages());
             nuvex_serial_write(" | heap free: "); print_u64(nuvex_heap_available()); nuvex_serial_write(" bytes\n"); return 0;
         case 95U:
@@ -485,7 +490,7 @@ void nuvex_shell_initialize(void)
 void nuvex_shell_run(void)
 {
     char line[LINE_CAPACITY];
-    nuvex_serial_write("\nNUVEX KERNEL SHELL 0.4.0\n");
+    nuvex_serial_write("\nNUVEX KERNEL SHELL 0.5.0\n");
     nuvex_serial_write("100 built-in commands registered. Type 'help'.\n");
     nuvex_serial_write("Input: QEMU window keyboard or COM1 serial console.\n");
     for (;;) {

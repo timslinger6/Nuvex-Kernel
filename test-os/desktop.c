@@ -186,7 +186,7 @@ int nuvex_testos_draw_desktop(const nuvex_boot_info_t *boot_info)
     draw_text("NUVEX TEST OS", panel_x + 34U, panel_y + 78U, 0x00FFFFFFU, 3U);
     draw_text("A SIMPLE DESKTOP BUILT ON NUVEX KERNEL", panel_x + 36U, panel_y + 126U, 0x008EA7C7U, 1U);
     fill_rect(panel_x + 34U, panel_y + 160U, panel_width - 68U, 1U, 0x00394A63U);
-    draw_text("KERNEL VERSION 0.4.0", panel_x + 36U, panel_y + 184U, 0x00D5E2F2U, 1U);
+    draw_text("KERNEL VERSION 0.5.0", panel_x + 36U, panel_y + 184U, 0x00D5E2F2U, 1U);
     draw_text("BOOTED THROUGH UEFI", panel_x + 36U, panel_y + 210U, 0x00D5E2F2U, 1U);
     draw_text("DESKTOP ONLY - NO APPS OR SHELL", panel_x + 36U, panel_y + 236U, 0x008EA7C7U, 1U);
 

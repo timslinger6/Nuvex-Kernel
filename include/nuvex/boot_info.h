@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #define NUVEX_BOOT_INFO_MAGIC UINT64_C(0x4E55564558424F4F)
+#define NUVEX_BOOT_MODE_UEFI 1U
+#define NUVEX_BOOT_MODE_BIOS 2U
 #define NUVEX_DEBUG_NORMAL 1U
 #define NUVEX_DEBUG_PANIC 2U
 #define NUVEX_DEBUG_PANIC_LONG 3U
@@ -26,6 +28,8 @@ typedef struct nuvex_boot_info {
     uint64_t framebuffer_pitch;
     uint32_t framebuffer_pixel_format;
     uint32_t debug_action;
+    uint32_t boot_mode;
+    uint32_t reserved;
 } nuvex_boot_info_t;
 
 #endif

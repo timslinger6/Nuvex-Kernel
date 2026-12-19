@@ -25,6 +25,7 @@ typedef struct {
     nuvex_shell_handler_t handler;
     void *context;
 } nuvex_shell_command_t;
+void nuvex_shell_set_boot_mode(uint32_t mode);
 void nuvex_shell_initialize(void);
 void nuvex_shell_run(void);
 int nuvex_shell_register_command(const nuvex_shell_command_t *command);
